@@ -1,7 +1,7 @@
 # ============================================================================
 # Stage 1: Dependency Installation (Production only)
 # ============================================================================
-FROM node:20-alpine AS deps
+FROM node:22-alpine AS deps
 WORKDIR /app
 
 # Upgrade Alpine OS packages to patch known CVEs (Helps pass Trivy Scan!)
@@ -13,11 +13,14 @@ RUN npm install --omit=dev && npm cache clean --force
 # ============================================================================
 # Stage 2: Hardened Production Runtime Image
 # ============================================================================
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 
-# Upgrade OS packages & install curl for Docker HEALTHCHECK
-RUN apk update && apk upgrade --no-cache && apk add --no-cache curl
+# Upgrade OS packages, install curl for HEALTHCHECK & remove unused package managers (Attack Surface Reduction)
+RUN apk update && apk upgrade --no-cache && apk add --no-cache curl \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+              /usr/local/lib/node_modules/corepack /usr/local/bin/corepack \
+              /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 # Security Best Practice: Create and use a non-root user
 RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001
