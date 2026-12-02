@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AWS CloudGuard — DevSecOps CI/CD Live Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #111827;
+      --card-border: #1f2937;
+      --aws-orange: #ff9900;
+      --emerald: #10b981;
+      --red: #ef4444;
+      --blue: #3b82f6;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 24px;
+    }
+    .container { max-width: 1240px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+      padding: 20px 28px;
+      border-radius: 16px;
+      border: 1px solid #334155;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand-icon {
+      width: 48px; height: 48px; border-radius: 12px;
+      background: rgba(255, 153, 0, 0.15);
+      border: 1px solid var(--aws-orange);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px;
+    }
+    .brand h1 { font-size: 1.4rem; font-weight: 700; color: #fff; }
+    .brand p { font-size: 0.875rem; color: var(--muted); }
+    .badges { display: flex; gap: 10px; flex-wrap: wrap; }
+    .badge {
+      padding: 6px 14px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .badge-aws { background: rgba(255,153,0,0.15); color: var(--aws-orange); border: 1px solid rgba(255,153,0,0.4); }
+    .badge-ok { background: rgba(16,185,129,0.15); color: var(--emerald); border: 1px solid rgba(16,185,129,0.4); }
+    .badge-ver { background: rgba(59,130,246,0.15); color: #60a5fa; border: 1px solid rgba(59,130,246,0.4); }
+
+    .grid-top {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      padding: 20px;
+      border-radius: 14px;
+    }
+    .stat-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .stat-value { font-size: 1.5rem; font-weight: 700; margin-top: 6px; font-family: 'JetBrains Mono', monospace; }
+    .stat-sub { font-size: 0.8rem; color: var(--emerald); margin-top: 4px; }
+
+    .section-title {
+      font-size: 1.1rem; font-weight: 600; margin-bottom: 14px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .pipeline-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .gate-card {
+      background: var(--card);
+      border: 1px solid #1f2937;
+      border-top: 3px solid var(--emerald);
+      border-radius: 12px;
+      padding: 16px;
+      transition: transform 0.2s, border-color 0.2s, background 0.2s;
+    }
+    .gate-card.failed {
+      border-top-color: var(--red);
+      border-color: rgba(239,68,68,0.6);
+      background: rgba(239,68,68,0.1);
+      transform: translateY(-3px);
+    }
+    .gate-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .gate-cat { font-size: 0.75rem; color: var(--aws-orange); font-weight: 600; text-transform: uppercase; }
+    .gate-status {
+      font-size: 0.7rem; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+      background: rgba(16,185,129,0.2); color: var(--emerald);
+    }
+    .gate-card.failed .gate-status { background: rgba(239,68,68,0.25); color: #fca5a5; }
+    .gate-name { font-size: 0.92rem; font-weight: 600; margin-bottom: 6px; }
+    .gate-tool { font-size: 0.78rem; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
+
+    .demo-layout {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 860px) { .demo-layout { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 22px;
+    }
+    .btn-group {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .btn {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #374151;
+      background: #1f2937;
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .btn:hover { border-color: var(--aws-orange); background: #263244; }
+    .btn.active-btn { border-color: var(--aws-orange); box-shadow: 0 0 0 2px rgba(255,153,0,0.3); }
+    .btn span.sub { font-size: 0.74rem; color: var(--muted); font-weight: 400; pointer-events: none; }
+    .btn-success {
+      grid-column: span 2;
+      background: rgba(16,185,129,0.15);
+      border-color: rgba(16,185,129,0.5);
+    }
+    .btn-success:hover { background: rgba(16,185,129,0.25); border-color: var(--emerald); }
+
+    .terminal {
+      background: #05080f;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 16px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.82rem;
+      min-height: 220px;
+      color: #cbd5e1;
+      overflow-x: auto;
+    }
+    .terminal .line-err { color: #f87171; font-weight: 600; }
+    .terminal .line-ok { color: #34d399; font-weight: 600; }
+    .terminal .line-warn { color: #fbbf24; }
+    .terminal .line-info { color: #60a5fa; }
+
+    .log-list { list-style: none; margin-top: 10px; }
+    .log-item {
+      padding: 10px 12px;
+      border-bottom: 1px solid #1f2937;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .log-item:last-child { border-bottom: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-icon">🛡️</div>
+        <div>
+          <h1>AWS CloudGuard — DevSecOps Portal</h1>
+          <p>Automated CI/CD Security Pipeline & Runtime Monitoring on AWS Free Tier</p>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge badge-aws" id="awsEnvBadge">☁️ AWS EC2 Free Tier (ap-southeast-1)</span>
+        <span class="badge badge-ver" id="versionBadge">📦 v1.2.0-secure (a8f9d2c)</span>
+        <span class="badge badge-ok" id="healthBadge">● HEALTHY</span>
+      </div>
+    </header>
+
+    <div class="grid-top">
+      <div class="stat-card">
+        <div class="stat-label">Security Gate Status</div>
+        <div class="stat-value" id="gateSummary" style="color: var(--emerald);">6 / 6 PASSED</div>
+        <div class="stat-sub">Shift-Left Security Active</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Container Runtime User</div>
+        <div class="stat-value" id="containerUser" style="font-size: 1.15rem;">nodejs (UID 1001)</div>
+        <div class="stat-sub">Non-Root Least Privilege</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Server Host / Uptime</div>
+        <div class="stat-value" id="serverHost" style="font-size: 1.15rem;">aws-ec2-ip-172-31-24-10</div>
+        <div class="stat-sub" id="serverUptime">Uptime: Active | Linux Alpine</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">HTTP Security Headers</div>
+        <div class="stat-value" style="color: #60a5fa;">Helmet.js Active</div>
+        <div class="stat-sub">CSP, HSTS, X-Frame, RateLimit</div>
+      </div>
+    </div>
+
+    <div class="section-title">🔐 6-Stage DevSecOps Pipeline Gates (GitHub Actions & AWS CodePipeline)</div>
+    <div class="pipeline-grid" id="gatesContainer"></div>
+
+    <div class="demo-layout">
+      <div class="panel">
+        <div class="section-title">🧪 Interactive DevSecOps Simulator (สำหรับสาธิตตอนนำเสนอ)</div>
+        <p style="font-size: 0.85rem; color: var(--muted);">
+          คลิกจำลองสถานการณ์เมื่อนักพัฒนาเผลอส่งโค้ดที่ไม่ปลอดภัยเข้าสู่ Pipeline เพื่อดูว่าแต่ละด่าน (Security Gate) สกัดกั้นอย่างไร:
+        </p>
+        <div class="btn-group">
+          <button class="btn sim-btn" data-scenario="secret-leak">
+            🔑 1. จำลองทำ AWS Key หลุดในโค้ด
+            <span class="sub">ทดสอบด่าน Gitleaks Secret Detection</span>
+          </button>
+          <button class="btn sim-btn" data-scenario="vulnerable-package">
+            📦 2. จำลองลง Library มีช่องโหว่ CVE
+            <span class="sub">ทดสอบด่าน SCA (npm audit)</span>
+          </button>
+          <button class="btn sim-btn" data-scenario="vulnerable-container">
+            🐳 3. จำลองใช้ Docker Image ไม่ปลอดภัย
+            <span class="sub">ทดสอบด่าน Trivy & Amazon ECR Scan</span>
+          </button>
+          <button class="btn sim-btn" data-scenario="xss-attack">
+            ⚡ 4. จำลองยิง XSS Payload โจมตีเว็บ
+            <span class="sub">ทดสอบด่าน Runtime Helmet CSP</span>
+          </button>
+          <button class="btn btn-success sim-btn" data-scenario="clean-code">
+            ✅ 5. จำลองส่งโค้ดปลอดภัยตามมาตรฐาน (Golden Path -> Deploy ขึ้น AWS สำเร็จ)
+            <span class="sub">ผ่านครบทั้ง 6 ด่านความปลอดภัยและอัปเดต Container บน AWS EC2</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section-title">💻 Pipeline Security Scanner Output</div>
+        <div class="terminal" id="terminalOutput">
+          <div class="line-info">$ aws-cloudguard-pipeline --status</div>
+          <div class="line-ok">✔ All 6 DevSecOps gates verified and active.</div>
+          <div>Select a simulation scenario on the left to test the security gates...</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="section-title">📜 Live Security Audit & Deployment Logs</div>
+      <ul class="log-list" id="auditLogList"></ul>
+    </div>
+  </div>
+
+  <script>
+    const defaultGates = [
+      { id: 'secret-scan', name: 'Gitleaks Secret Detection', category: 'Secret Scanning', status: 'PASSED', tool: 'Gitleaks v8' },
+      { id: 'sast', name: 'Static Application Security Testing', category: 'SAST & Linter', status: 'PASSED', tool: 'ESLint Security / Semgrep' },
+      { id: 'sca', name: 'Software Composition Analysis', category: 'Dependency Audit', status: 'PASSED', tool: 'npm audit (0 High/Critical)' },
+      { id: 'unit-test', name: 'Automated Unit & API Security Tests', category: 'Testing', status: 'PASSED', tool: 'Jest + Supertest' },
+      { id: 'container-scan', name: 'Docker Container Vulnerability Scan', category: 'Container Security', status: 'PASSED', tool: 'Aqua Trivy + AWS ECR Scan' },
+      { id: 'dast', name: 'Runtime Security Headers & Rate Limit', category: 'Runtime Protection', status: 'PASSED', tool: 'Helmet.js + Express Rate Limit' }
+    ];
+
+    let localAuditLogs = [
+      { timestamp: new Date().toISOString(), event: 'Container started with non-root user (nodejs:1001)', severity: 'INFO' },
+      { timestamp: new Date().toISOString(), event: 'Helmet security headers active (CSP, HSTS, X-Frame-Options)', severity: 'INFO' },
+      { timestamp: new Date().toISOString(), event: 'Trivy image scan verified: 0 CRITICAL / 0 HIGH CVEs', severity: 'SUCCESS' }
+    ];
+
+    const fallbackResults = {
+      'secret-leak': {
+        scenario: 'Hardcoded AWS Secret Key in Commit',
+        blocked: true,
+        failedGateId: 'secret-scan',
+        stageFailed: 'Stage 1: Gitleaks Secret Detection',
+        tool: 'Gitleaks',
+        severity: 'CRITICAL',
+        finding: 'Detected AWS Access Key ID: AKIAIOSFODNN7EXAMPLE in src/config.js:14',
+        actionTaken: 'Pipeline aborted immediately! Deployment to AWS EC2 blocked.',
+        remediation: 'Remove hardcoded key, revoke IAM credential in AWS Console, and use AWS Systems Manager Parameter Store or GitHub Secrets.'
+      },
+      'vulnerable-package': {
+        scenario: 'Vulnerable npm Dependency (CVE-2024-XXXX)',
+        blocked: true,
+        failedGateId: 'sca',
+        stageFailed: 'Stage 3: SCA Dependency Audit',
+        tool: 'npm audit / Trivy FS',
+        severity: 'HIGH',
+        finding: 'Prototype Pollution vulnerability detected in outdated package version',
+        actionTaken: 'CI Build failed at Security Gate #3. Container image creation prevented.',
+        remediation: 'Run `npm audit fix` or upgrade package version in package.json.'
+      },
+      'vulnerable-container': {
+        scenario: 'Vulnerable Base OS Image in Dockerfile',
+        blocked: true,
+        failedGateId: 'container-scan',
+        stageFailed: 'Stage 5: Trivy Container Image Scan',
+        tool: 'Aqua Trivy & Amazon ECR Inspector',
+        severity: 'CRITICAL',
+        finding: 'CVE-2023-45853 (zlib buffer overflow) detected in unpatched base image',
+        actionTaken: 'Image rejected from pushing to Amazon ECR / AWS EC2.',
+        remediation: 'Use `node:20-alpine` with `apk upgrade --no-cache` and run container as non-root user.'
+      },
+      'xss-attack': {
+        scenario: 'Runtime XSS / Injection Attack Attempt',
+        blocked: true,
+        failedGateId: 'dast',
+        stageFailed: 'Stage 6: Runtime Protection & Input Sanitization',
+        tool: 'Helmet CSP & Input Validator',
+        severity: 'MEDIUM',
+        finding: 'Malicious <script> payload detected in request body',
+        actionTaken: 'Request sanitized and blocked by Content-Security-Policy (CSP) headers.',
+        remediation: 'Strict input validation and Helmet.js HTTP headers enforced.'
+      },
+      'clean-code': {
+        scenario: 'Clean Secure Code Commit (Golden Path)',
+        blocked: false,
+        failedGateId: '',
+        stageFailed: 'None (All 6 Security Gates Passed)',
+        tool: 'Full DevSecOps Pipeline (GitHub Actions + AWS)',
+        severity: 'NONE',
+        finding: '0 Secrets, 0 SAST errors, 0 Vulnerable Dependencies, 0 Container CVEs',
+        actionTaken: 'Docker image built, pushed to registry, and deployed to AWS EC2 successfully!',
+        remediation: 'No action needed. System is compliant with DevSecOps standards.'
+      }
+    };
+
+    function renderGates(gates, failedGateId = '') {
+      const container = document.getElementById('gatesContainer');
+      container.innerHTML = gates.map((g, idx) => {
+        const isFailed = failedGateId === g.id;
+        return `
+          <div class="gate-card ${isFailed ? 'failed' : ''}">
+            <div class="gate-header">
+              <span class="gate-cat">Gate #${idx + 1} • ${g.category}</span>
+              <span class="gate-status">${isFailed ? '❌ BLOCKED' : '✔ ' + g.status}</span>
+            </div>
+            <div class="gate-name">${g.name}</div>
+            <div class="gate-tool">🔧 ${g.tool}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderLogs(logs) {
+      const list = document.getElementById('auditLogList');
+      list.innerHTML = logs.map(l => `
+        <li class="log-item">
+          <span>${l.event}</span>
+          <span style="color: ${l.severity === 'WARNING' ? '#f87171' : '#34d399'}">[${l.severity}] ${new Date(l.timestamp).toLocaleTimeString()}</span>
+        </li>
+      `).join('');
+    }
+
+    async function loadDashboard() {
+      renderGates(defaultGates);
+      renderLogs(localAuditLogs);
+
+      if (window.location.protocol === 'file:') return;
+      try {
+        const [healthRes, pipeRes] = await Promise.all([
+          fetch('/api/health').then(r => r.json()),
+          fetch('/api/pipeline-status').then(r => r.json())
+        ]);
+        document.getElementById('serverHost').textContent = healthRes.hostname;
+        document.getElementById('serverUptime').textContent = `Uptime: ${healthRes.uptimeSeconds}s | ${healthRes.platform}`;
+        document.getElementById('versionBadge').textContent = `📦 ${pipeRes.data.version} (${pipeRes.data.commitSha})`;
+        document.getElementById('awsEnvBadge').textContent = `☁️ ${pipeRes.data.environment}`;
+        renderGates(pipeRes.data.securityGates);
+        renderLogs(pipeRes.data.auditLogs);
+      } catch (_) {
+        // Offline / file:// fallback already rendered
+      }
+    }
+
+    async function simulate(scenario, btnEl) {
+      document.querySelectorAll('.sim-btn').forEach(b => b.classList.remove('active-btn'));
+      if (btnEl) btnEl.classList.add('active-btn');
+
+      const term = document.getElementById('terminalOutput');
+      term.innerHTML = `<div class="line-info">$ running devsecops-pipeline --simulate="${scenario}"...</div>`;
+
+      let r = fallbackResults[scenario] || fallbackResults['clean-code'];
+
+      if (window.location.protocol !== 'file:') {
+        try {
+          const res = await fetch('/api/simulate-scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scenario })
+          }).then(resp => resp.json());
+          if (res && res.result) {
+            r = { ...r, ...res.result };
+          }
+        } catch (_) {
+          // Use local fallback if server is not running
+        }
+      }
+
+      const statusClass = r.blocked ? 'line-err' : 'line-ok';
+      const statusIcon = r.blocked ? '❌ PIPELINE BLOCKED AT SECURITY GATE' : '✅ PIPELINE PASSED & DEPLOYED TO AWS EC2';
+
+      term.innerHTML = `
+        <div class="line-info">$ trigger-pipeline --scenario="${r.scenario}"</div>
+        <div style="margin-top:8px;" class="${statusClass}">${statusIcon}</div>
+        <div style="margin-top:6px;"><strong>Stage:</strong> ${r.stageFailed}</div>
+        <div><strong>Scanner Tool:</strong> ${r.tool} | <strong>Severity:</strong> <span class="line-warn">${r.severity}</span></div>
+        <div style="margin-top:6px;"><strong>Finding:</strong> ${r.finding}</div>
+        <div style="margin-top:6px;" class="${statusClass}"><strong>Action:</strong> ${r.actionTaken}</div>
+        <div style="margin-top:8px; color:#93c5fd;"><strong>💡 Remediation:</strong> ${r.remediation}</div>
+      `;
+
+      const gateMap = {
+        'secret-leak': 'secret-scan',
+        'vulnerable-package': 'sca',
+        'vulnerable-container': 'container-scan',
+        'xss-attack': 'dast',
+        'clean-code': ''
+      };
+
+      renderGates(defaultGates, gateMap[scenario] || '');
+
+      localAuditLogs.unshift({
+        timestamp: new Date().toISOString(),
+        event: `[DEMO SIMULATION] ${r.scenario} -> ${r.blocked ? 'BLOCKED' : 'DEPLOYED'}`,
+        severity: r.blocked ? 'WARNING' : 'SUCCESS'
+      });
+      if (localAuditLogs.length > 8) localAuditLogs.pop();
+      renderLogs(localAuditLogs);
+
+      const summaryEl = document.getElementById('gateSummary');
+      summaryEl.textContent = r.blocked ? '5 / 6 PASSED (1 BLOCKED)' : '6 / 6 PASSED';
+      summaryEl.style.color = r.blocked ? 'var(--red)' : 'var(--emerald)';
+    }
+
+    document.querySelectorAll('.sim-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        simulate(btn.getAttribute('data-scenario'), btn);
+      });
+    });
+
+    loadDashboard();
+  </script>
+</body>
+</html>

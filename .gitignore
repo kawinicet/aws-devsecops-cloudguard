@@ -1,0 +1,12 @@
+node_modules/
+coverage/
+.env
+*.pem
+*.log
+.DS_Store
+trivy-results.json
+gitleaks-report.json
+presentation/
+*.wav
+*.mp3
+~$*

@@ -1,0 +1,43 @@
+version: 0.2
+
+# ============================================================================
+# AWS CodeBuild Specification (Alternative / Hybrid Option for AWS Native CI/CD)
+# ============================================================================
+env:
+  variables:
+    NODE_ENV: "test"
+    IMAGE_REPO_NAME: "aws-cloudguard-devsecops"
+    IMAGE_TAG: "latest"
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 20
+    commands:
+      - echo "🔧 [Phase 1] Installing dependencies and security scanners..."
+      - npm install
+      - curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+
+  pre_build:
+    commands:
+      - echo "🛡️ [Phase 2] Running SAST Linter & SCA Dependency Security Audit..."
+      - npm run lint
+      - npm audit --audit-level=high
+      - echo "🧪 [Phase 3] Running Unit & Security Header Tests..."
+      - npm test
+
+  build:
+    commands:
+      - echo "🐳 [Phase 4] Building Hardened Docker Image..."
+      - docker build -t $IMAGE_REPO_NAME:$IMAGE_TAG .
+      - echo "🔍 [Phase 5] Scanning Docker Image with Aqua Trivy..."
+      - trivy image --exit-code 1 --ignore-unfixed --severity CRITICAL,HIGH $IMAGE_REPO_NAME:$IMAGE_TAG
+
+  post_build:
+    commands:
+      - echo "✅ [Phase 6] All DevSecOps Security Gates Passed!"
+      - printf '{"Version":"1.0","Image":"%s:%s"}' $IMAGE_REPO_NAME $IMAGE_TAG > build-output.json
+
+artifacts:
+  files:
+    - '**/*'

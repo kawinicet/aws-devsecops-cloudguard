@@ -1,0 +1,140 @@
+name: 🛡️ AWS DevSecOps CI/CD Pipeline
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  AWS_REGION: ap-southeast-1
+  ECR_REPOSITORY: aws-cloudguard-devsecops
+  CONTAINER_NAME: aws-cloudguard-devsecops
+
+jobs:
+  # ==========================================================================
+  # STAGE 1: Secret Detection (Gitleaks) - Shift-Left Security
+  # ==========================================================================
+  secret-scan:
+    name: 🔑 1. Secret Detection (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks Secret Scanner
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ==========================================================================
+  # STAGE 2: SAST, SCA Dependency Audit & Automated Unit Tests
+  # ==========================================================================
+  sast-and-test:
+    name: 🧪 2. SAST, SCA & Unit Tests
+    runs-on: ubuntu-latest
+    needs: secret-scan
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Run SAST Code Linter (ESLint Security Rules)
+        run: npm run lint
+
+      - name: Run SCA Dependency Vulnerability Audit
+        run: npm audit --audit-level=high
+
+      - name: Run Automated API & Security Headers Tests (Jest)
+        run: npm test
+
+  # ==========================================================================
+  # STAGE 3: Docker Build & Container Vulnerability Scan (Aqua Trivy)
+  # ==========================================================================
+  container-security-scan:
+    name: 🐳 3. Build & Trivy Container Scan
+    runs-on: ubuntu-latest
+    needs: sast-and-test
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Build Hardened Docker Image
+        run: |
+          docker build \
+            --build-arg GIT_COMMIT=${{ github.sha }} \
+            -t ${{ env.ECR_REPOSITORY }}:${{ github.sha }} \
+            -t ${{ env.ECR_REPOSITORY }}:latest .
+
+      - name: Run Aqua Trivy Vulnerability Scanner on Docker Image
+        uses: aquasecurity/trivy-action@0.20.0
+        with:
+          image-ref: '${{ env.ECR_REPOSITORY }}:${{ github.sha }}'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+
+  # ==========================================================================
+  # STAGE 4: Deploy to AWS Free Tier (Supports EC2 SSH & Amazon ECR)
+  # ==========================================================================
+  deploy-to-aws:
+    name: ☁️ 4. Deploy to AWS EC2 Free Tier
+    runs-on: ubuntu-latest
+    needs: container-security-scan
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Optional - Push Image to Amazon ECR (If AWS Credentials Configured)
+        if: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
+        run: |
+          aws configure set aws_access_key_id ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws configure set aws_secret_access_key ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws configure set region ${{ env.AWS_REGION }}
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          aws ecr get-login-password --region ${{ env.AWS_REGION }} | docker login --username AWS --password-stdin ${ACCOUNT_ID}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com
+          docker build -t ${ACCOUNT_ID}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/${{ env.ECR_REPOSITORY }}:latest .
+          docker push ${ACCOUNT_ID}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/${{ env.ECR_REPOSITORY }}:latest
+
+      - name: Deploy & Run Container on AWS EC2 via SSH
+        if: ${{ secrets.EC2_HOST != '' && secrets.EC2_SSH_KEY != '' }}
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER || 'ubuntu' }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            echo "🚀 Deploying AWS CloudGuard on EC2..."
+            if [ ! -d ~/aws-devsecops-cicd-project ]; then
+              git clone https://github.com/${{ github.repository }}.git ~/aws-devsecops-cicd-project
+            fi
+            cd ~/aws-devsecops-cicd-project
+            git fetch --all
+            git reset --hard origin/main
+            sudo docker build -t ${{ env.CONTAINER_NAME }}:latest .
+            sudo docker stop ${{ env.CONTAINER_NAME }} || true
+            sudo docker rm ${{ env.CONTAINER_NAME }} || true
+            sudo docker run -d \
+              --name ${{ env.CONTAINER_NAME }} \
+              --restart unless-stopped \
+              -p 80:3000 \
+              -e APP_VERSION=v1.2.0-${{ github.run_number }} \
+              -e GIT_COMMIT=${{ github.sha }} \
+              ${{ env.CONTAINER_NAME }}:latest
+            echo "🩺 Running Post-Deploy DAST Smoke Check..."
+            sleep 4
+            curl -f http://localhost/api/health
+            echo "✅ Deployment Successful!"
