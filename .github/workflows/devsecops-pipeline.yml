@@ -77,7 +77,7 @@ jobs:
             -t ${{ env.ECR_REPOSITORY }}:latest .
 
       - name: Run Aqua Trivy Vulnerability Scanner on Docker Image
-        uses: aquasecurity/trivy-action@0.20.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: '${{ env.ECR_REPOSITORY }}:${{ github.sha }}'
           format: 'table'
