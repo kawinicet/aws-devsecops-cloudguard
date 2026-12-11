@@ -1,0 +1,134 @@
+name: 🛡️ AWS Production DevSecOps Pipeline (OIDC + ECR + ECS Fargate)
+
+# NOTE: This is a SEPARATE production workflow stored in production-full/github-workflow/.
+# When ready to activate, copy this file to .github/workflows/devsecops-ecs-production.yml
+# and add 1 GitHub Secret: AWS_DEPLOY_ROLE_ARN (from `terraform output github_oidc_deploy_role_arn`).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "production" ]
+
+permissions:
+  id-token: write   # Required for Keyless GitHub OIDC -> AWS STS Temporary Credentials
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-1
+  ECR_REPOSITORY: aws-cloudguard-devsecops
+  ECS_CLUSTER: aws-cloudguard-cluster
+  ECS_SERVICE: aws-cloudguard-service
+  CONTAINER_NAME: aws-cloudguard
+
+jobs:
+  # ==========================================================================
+  # STAGE 1: Secret Detection (Gitleaks)
+  # ==========================================================================
+  secret-scan:
+    name: 🔑 1. Secret Detection (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ==========================================================================
+  # STAGE 2: SAST, SCA Dependency Audit & Automated Unit Tests
+  # ==========================================================================
+  sast-and-test:
+    name: 🧪 2. SAST, SCA & Unit Tests
+    runs-on: ubuntu-latest
+    needs: secret-scan
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm audit --audit-level=high
+      - run: npm test
+
+  # ==========================================================================
+  # STAGE 3: Build Hardened Image & Aqua Trivy Scan
+  # ==========================================================================
+  container-security-scan:
+    name: 🐳 3. Build & Trivy Container Scan
+    runs-on: ubuntu-latest
+    needs: sast-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Hardened Docker Image
+        run: |
+          docker build \
+            -t ${{ env.ECR_REPOSITORY }}:${{ github.sha }} \
+            -t ${{ env.ECR_REPOSITORY }}:latest .
+      - name: Run Aqua Trivy Vulnerability Scanner
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: '${{ env.ECR_REPOSITORY }}:${{ github.sha }}'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+
+  # ==========================================================================
+  # STAGE 4: Keyless OIDC -> Amazon ECR -> Zero-Downtime ECS Fargate Rolling Deploy
+  # ==========================================================================
+  deploy-ecs-production:
+    name: ☁️ 4. OIDC Deploy to AWS ECS Fargate (Multi-AZ)
+    runs-on: ubuntu-latest
+    needs: container-security-scan
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assume AWS IAM Role via GitHub OIDC (No Static Keys!)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, Tag & Push Hardened Image to Amazon ECR
+        id: build-image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG -t $ECR_REGISTRY/$ECR_REPOSITORY:latest .
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
+          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download Current ECS Task Definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition aws-cloudguard-task \
+            --query taskDefinition > task-definition.json
+
+      - name: Render New ECS Task Definition with New Image & Version
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ env.CONTAINER_NAME }}
+          image: ${{ steps.build-image.outputs.image }}
+
+      - name: Zero-Downtime Rolling Deploy to ECS Fargate (Multi-AZ)
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.task-def.outputs.task-definition }}
+          service: ${{ env.ECS_SERVICE }}
+          cluster: ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+
+      - name: Verify Deployment Complete
+        run: |
+          echo "✅ Zero-Downtime Rolling Deployment to AWS ECS Fargate (Multi-AZ) succeeded!"
